@@ -982,6 +982,18 @@
   .vt-fact { background: var(--gray-50); border-radius: 8px; padding: 8px 10px; min-width: 0; }
   .vt-fact span { display: block; font-size: 10px; font-weight: 700; color: var(--gray-600); text-transform: uppercase; letter-spacing: 0.5px; }
   .vt-fact b { display: block; font-size: 13px; color: var(--navy); overflow: hidden; text-overflow: ellipsis; }
+  .vt-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 10px; }
+  .vt-tile { background: var(--white); border: 1px solid var(--gray-200); border-radius: 10px; padding: 12px; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 8px; min-width: 0; font: inherit; }
+  .vt-tile:hover { border-color: var(--teal); box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+  .vt-tile-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .vt-tile-name { font-weight: 700; font-size: 14px; color: var(--navy); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .vt-tile-sub { font-size: 11px; color: var(--gray-600); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vt-tile-counts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .vt-pill { font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 8px; background: var(--gray-100); color: var(--gray-700); white-space: nowrap; }
+  .vt-pill-late { background: #fee2e2; color: #b91c1c; }
+  .vt-pill-warn { background: #fff7ee; color: #9a5a12; }
+  .vt-tile-foot { font-size: 11px; color: var(--gray-500); }
+  @media (max-width: 600px) { .vt-tiles { grid-template-columns: 1fr; } }
   .vt-stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   @media (max-width: 960px) { .vt-stat-grid { grid-template-columns: 1fr; } }
   .vt-stat-card { background: var(--white); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); padding: 4px 14px 14px; margin-bottom: 12px; overflow: hidden; }
@@ -2246,7 +2258,7 @@
   <!-- VESSELS VIEW (almanac from the sheet) -->
   <div id="view-vessels" style="display:none;">
     <div class="view-head">
-      <div><h2>Vessels &amp; Crew</h2><p>Every vessel and crew member cleared through Anchor. Click a row to open the record. Click a column heading to sort.</p></div>
+      <div><h2>Vessels &amp; Crew</h2><p>Every vessel and crew member cleared through Anchor. Click a vessel to open the record. Switch between tiles and the sortable list.</p></div>
     </div>
     <div class="vt-tabs">
       <button type="button" data-tab="vessels" class="active" onclick="vtSetTab('vessels')">Vessel almanac</button>
@@ -2264,9 +2276,11 @@
             <option value="season">Seen this season</option>
           </select>
           <select class="sort-phone" data-sort-for="vessels" aria-label="Sort by"></select>
+          <button type="button" class="vt-btn" id="vt-vessel-viewbtn" onclick="vtToggleVesselView()">List view</button>
           <span class="vt-count" id="vt-vessel-count"></span>
         </div>
-        <div class="log-table-wrap">
+        <div class="vt-tiles" id="vt-vessel-tiles"></div>
+        <div class="log-table-wrap" id="vt-vessel-tablewrap">
           <table class="log-table vt-table">
             <thead id="vt-vessel-head"></thead>
             <tbody id="vt-vessel-rows"></tbody>
@@ -3679,7 +3693,7 @@ function subscribeToChanges() {
 // A deploy puts a new index.html on the server, but a browser happily keeps serving the old
 // one from cache, so people stare at a screen that cannot show the fix. The app checks the
 // served file for a build stamp different from its own and offers a proper reload.
-const BUILD_ID = '2026-11-24-g';
+const BUILD_ID = '2026-12-01-a';
 let newBuildSeen = false;
 async function buildWatch() {
   if (document.hidden || newBuildSeen) return;
@@ -6602,6 +6616,64 @@ function vtVesselAlmanac() {
   return list;
 }
 
+// Vessels view: tiles by default, the sortable table kept behind a toggle. Choice is per browser.
+let vtVesselView = uiGet('vesselview', 'tiles') === 'list' ? 'list' : 'tiles';
+function vtToggleVesselView() {
+  vtVesselView = vtVesselView === 'tiles' ? 'list' : 'tiles';
+  uiSet('vesselview', vtVesselView);
+  vtRenderVesselAlmanac();
+}
+
+// Counters shown on a tile face. vessel_documents is read from step 5 onward; until then it is empty.
+function vtTileStats(key, todayStr) {
+  const open = todoOpen().filter(t => (t.vessel_key || vtKey(t.vessel_name)) === key);
+  const docs = (typeof vtDocs === 'undefined' ? [] : vtDocs)
+    .filter(d => d.vessel_key === key && d.expires && daysBetween(todayStr, d.expires) <= 30);
+  const nextExp = expectedOpen()
+    .filter(r => r.key === key && r.movement_type === 'Arrival' && r.expected_date && r.expected_date >= todayStr)
+    .map(r => r.expected_date).sort()[0] || null;
+  return {
+    open: open.length,
+    late: open.filter(t => t.due && t.due < todayStr).length,
+    crew: vtCrew.filter(c => c.vessel_key === key).length,
+    docs: docs.length,
+    nextExp: nextExp
+  };
+}
+
+function vtVesselTileHtml(r, todayStr, st) {
+  const days = st.nextExp ? daysBetween(todayStr, st.nextExp) : null;
+  const chip = r.inPort
+    ? '<span class="vt-chip vt-chip-current">In port</span>'
+    : (days != null ? `<span class="vt-chip vt-chip-expected">${days === 0 ? 'Expected today' : days === 1 ? 'Expected tomorrow' : 'Expected in ' + days + ' d'}</span>` : '');
+  const sub = [r.flag, r.type, r.loa].filter(Boolean).join(' \u00b7 ');
+  const pills = [
+    st.open ? `<span class="vt-pill${st.late ? ' vt-pill-late' : ''}">${st.open} open${st.late ? ', ' + st.late + ' late' : ''}</span>` : '',
+    st.crew ? `<span class="vt-pill">${st.crew} crew</span>` : '',
+    st.docs ? `<span class="vt-pill vt-pill-warn">${st.docs} doc${st.docs === 1 ? '' : 's'} expiring</span>` : ''
+  ].filter(Boolean).join('');
+  return `<button type="button" class="vt-tile" onclick="showVesselDetail('${esc(r.key)}')">
+    <div class="vt-tile-top">
+      <span class="vt-tile-name">${esc(r.vessel)}${r.seenBefore && r.thisSeason ? ' <span class="vt-star" title="Returning this season">\u2605</span>' : ''}</span>
+      ${chip}
+    </div>
+    ${sub ? `<div class="vt-tile-sub">${esc(sub)}</div>` : ''}
+    ${pills ? `<div class="vt-tile-counts">${pills}</div>` : ''}
+    <div class="vt-tile-foot">${r.last ? 'Last movement ' + esc(fmtDate(r.last)) : ''}</div>
+  </button>`;
+}
+
+// Tile order: in port first, then the soonest expected arrival, then the most recently active.
+function vtTileSort(list, stats) {
+  return list.slice().sort((a, b) => {
+    const exp = k => (stats[k] || {}).nextExp;
+    const rank = r => r.inPort ? 0 : (exp(r.key) ? 1 : 2);
+    if (rank(a) !== rank(b)) return rank(a) - rank(b);
+    if (rank(a) === 1) return String(exp(a.key)).localeCompare(String(exp(b.key)));
+    return String(b.last || '').localeCompare(String(a.last || '')) || byVesselName(a, b);
+  });
+}
+
 function vtRenderVesselAlmanac() {
   const el = document.getElementById('vt-vessel-rows');
   if (!el) return;
@@ -6613,6 +6685,24 @@ function vtRenderVesselAlmanac() {
     first: r => r.first, last: r => r.last, captain: r => r.captain, now: r => r.inPort ? 0 : 1
   });
   document.getElementById('vt-vessel-count').textContent = list.length + ' vessel' + (list.length === 1 ? '' : 's');
+  const tiles = document.getElementById('vt-vessel-tiles');
+  const wrap = document.getElementById('vt-vessel-tablewrap');
+  const btn = document.getElementById('vt-vessel-viewbtn');
+  const phoneSort = document.querySelector('.sort-phone[data-sort-for="vessels"]');
+  const asTiles = vtVesselView === 'tiles';
+  if (tiles) tiles.classList.toggle('hidden', !asTiles);
+  if (wrap) wrap.classList.toggle('hidden', asTiles);
+  if (btn) btn.textContent = asTiles ? 'List view' : 'Tile view';
+  if (phoneSort) phoneSort.classList.toggle('hidden', asTiles);
+  if (asTiles && tiles) {
+    const today = antiguaToday();
+    const stats = {};
+    list.forEach(r => { stats[r.key] = vtTileStats(r.key, today); });
+    tiles.innerHTML = vtTileSort(list, stats).map(r => vtVesselTileHtml(r, today, stats[r.key])).join('')
+      || ('<div style="grid-column:1/-1;">' + emptyState('No vessels match', 'Try a shorter search or choose "All vessels".') + '</div>');
+    el.innerHTML = '';
+    return;
+  }
   el.innerHTML = list.map(r => `<tr class="vt-click" onclick="showVesselDetail('${esc(r.key)}')">
     <td class="td-title" style="font-weight:600;">${esc(r.vessel)}${r.seenBefore && r.thisSeason ? ' <span class="vt-star" title="Returning this season">★</span>' : ''}</td>
     <td>${esc(r.flag || '')}</td><td>${esc(r.type || '')}</td><td>${esc(r.loa || '')}</td>
