@@ -1178,6 +1178,11 @@
   .log-table tr.vt-click td { cursor: pointer; }
   .vt-tile-click { cursor: pointer; transition: border-color 0.15s, background 0.15s; }
   .vt-tile-click:hover { border-color: var(--teal); background: #f0faf8; }
+  /* A tile that opens something carries the arrow. A plain figure sits quieter and is not clickable. */
+  .vt-tile-go { margin-left: 5px; font-weight: 700; color: var(--teal); opacity: .55; }
+  .vt-tile-click:hover .vt-tile-go { opacity: 1; }
+  .vt-tile-flat { background: var(--gray-50); }
+  .vt-tile-flat .vt-tile-value { color: var(--gray-700); }
   .vt-alert-click { cursor: pointer; }
   .vt-alert-click:hover { background: var(--gray-50); }
   .vt-stat-card .log-table { min-width: 0; }
@@ -3817,7 +3822,7 @@ function subscribeToChanges() {
 // A deploy puts a new index.html on the server, but a browser happily keeps serving the old
 // one from cache, so people stare at a screen that cannot show the fix. The app checks the
 // served file for a build stamp different from its own and offers a proper reload.
-const BUILD_ID = '2026-12-01-i';
+const BUILD_ID = '2026-12-01-j';
 let newBuildSeen = false;
 async function buildWatch() {
   if (document.hidden || newBuildSeen) return;
@@ -6079,7 +6084,9 @@ function vtSeasonStats(dayStr) {
     guestsIn: sum(arrivals, 'guests'), guestsOut: sum(departures, 'guests'),
     individualCrew: crewKeys.size,
     largestCrew: bigCrew ? bigCrew.vessel + ' (' + bigCrew.crew + ')' : 'None',
+    largestCrewKey: bigCrew ? bigCrew.key : null,
     largestGuests: bigGuests ? bigGuests.vessel + ' (' + bigGuests.guests + ')' : 'None',
+    largestGuestsKey: bigGuests ? bigGuests.key : null,
     longestCurrent: longest(current),
     longestStay: (() => {
       const tot = {};
@@ -6090,7 +6097,7 @@ function vtSeasonStats(dayStr) {
         const to = v.end && v.end <= dayStr ? v.end : dayStr;
         if (to < start) return;
         const from = v.start < start ? start : v.start;
-        const t = tot[v.key] = tot[v.key] || { vessel: v.vessel, days: 0, here: false };
+        const t = tot[v.key] = tot[v.key] || { key: v.key, vessel: v.vessel, days: 0, here: false };
         t.days += Math.max(0, daysBetween(from, to));
         t.vessel = v.vessel;
         if (st === 'current') t.here = true;
@@ -6107,20 +6114,25 @@ function vtRenderActivity(dayStr) {
   if (!el) return;
   const s = vtSeasonStats(dayStr);
   const stay = x => x ? esc(x.vessel) + ' <span class="vt-tile-unit">' + x.days + ' d</span>' : 'None';
-  const tile = (label, value, cls, click, tip) => `<div class="vt-tile ${cls || ''}${click ? ' vt-tile-click' : ''}"${click ? ` onclick="${click}"` : ''}${tip ? ` title="${tip}"` : ''}><div class="vt-tile-label">${label}</div><div class="vt-tile-value">${value}</div></div>`;
+  // A tile either opens something, and says so with the arrow, or it is a plain figure.
+  const tile = (label, value, cls, click, tip) => `<div class="vt-tile ${cls || ''}${click ? ' vt-tile-click' : ' vt-tile-flat'}"${click ? ` onclick="${click}"` : ''}${tip ? ` title="${esc(tip)}"` : ''}>` +
+    `<div class="vt-tile-label">${label}${click ? '<span class="vt-tile-go">\u203A</span>' : ''}</div><div class="vt-tile-value">${value}</div></div>`;
+  const vesselTile = (label, text, key, tip) => tile(label, esc(text), 'vt-tile-text', key ? `showVesselDetail('${esc(key)}')` : '', key ? 'Open this vessel' : tip);
   const tiles = [
     tile('In port now', s.inPort, 'vt-tile-key', "dbScrollTo('in-antigua')", 'Show the vessels in port'),
     tile('Vessels this season', s.uniqueVessels, '', "vtOpen('vessels','season')", 'Open the list of vessels seen this season'),
     tile('Arrivals', s.inbounds, '', "showView('movements')", 'Open the Clearance Log'),
     tile('Departures', s.outbounds, '', "showView('movements')", 'Open the Clearance Log'),
-    tile('Crew arrived', s.crewIn, '', '', 'Crew on arrival notices this season'),
-    tile('Crew departed', s.crewOut, '', '', 'Crew on departure notices this season'),
-    tile('Guests arrived', s.guestsIn, '', '', 'Guests on arrival notices this season'),
-    tile('Guests departed', s.guestsOut, '', '', 'Guests on departure notices this season'),
+    tile('Crew arrived', s.crewIn, '', "showView('movements')", 'Crew counted on this season\u2019s arrival notices. Opens the Clearance Log'),
+    tile('Crew departed', s.crewOut, '', "showView('movements')", 'Crew counted on this season\u2019s departure notices. Opens the Clearance Log'),
+    tile('Guests arrived', s.guestsIn, '', s.guestsIn ? "showView('movements')" : '', 'Guests counted on this season\u2019s arrival notices. Guest names are never stored'),
+    tile('Guests departed', s.guestsOut, '', s.guestsOut ? "showView('movements')" : '', 'Guests counted on this season\u2019s departure notices. Guest names are never stored'),
     tile('Different crew seen', s.individualCrew, '', "vtOpen('crew','season')", 'Open the crew seen this season'),
-    tile('Largest crew', esc(s.largestCrew), 'vt-tile-text'),
-    tile('Largest guest party', esc(s.largestGuests), 'vt-tile-text'),
-    tile('Longest stay this season', stay(s.longestStay), 'vt-tile-text', '', 'Most days in Antigua since 1 October, across all visits, whether or not the vessel is still here')
+    vesselTile('Largest crew', s.largestCrew, s.largestCrewKey, 'No crew counts on this season\u2019s notices yet'),
+    vesselTile('Largest guest party', s.largestGuests, s.largestGuestsKey, 'No guests on this season\u2019s notices yet'),
+    tile('Longest stay this season', stay(s.longestStay), 'vt-tile-text',
+      s.longestStay && s.longestStay.key ? `showVesselDetail('${esc(s.longestStay.key)}')` : '',
+      s.longestStay ? 'Most days in Antigua since 1 October, across all visits. Opens this vessel' : 'No stays on file this season')
   ].join('');
 
   const sub = document.getElementById('vt-activity-sub');
