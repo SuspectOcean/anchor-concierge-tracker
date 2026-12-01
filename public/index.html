@@ -974,8 +974,12 @@
   /* vt-fit: fixed layout, capped width. The columns share the page instead of scrolling sideways,
      and the line length stays readable on a wide monitor. */
   .vt-table.vt-fit { table-layout: fixed; min-width: 0; max-width: 1120px; }
-  .vt-table.vt-fit td, .vt-table.vt-fit th { white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
-  .vt-table.vt-fit th { padding: 9px 14px; }
+  .vt-table.vt-fit td { white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
+  /* Headings stay on one line so a narrow column cannot wrap its label under its sort arrow. */
+  .vt-table.vt-fit th { padding: 9px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+  /* The heading row follows you down the page. Needs a wrapper that does not scroll: vt-fit-wrap. */
+  .vt-fit-wrap { overflow: visible; }
+  .vt-fit-wrap .vt-table.vt-fit thead th { position: sticky; top: 0; z-index: 4; box-shadow: inset 0 -1px 0 rgba(255,255,255,.12); }
   .vt-table.vt-fit td { padding: 9px 14px; line-height: 1.35; }
   .vt-table.vt-fit tbody tr:nth-child(even) td { background: #fafbfc; }
   .vt-table.vt-fit tbody tr:hover td { background: #eef4fa; }
@@ -2343,11 +2347,11 @@
           <select class="sort-phone" data-sort-for="crew" aria-label="Sort by"></select>
           <span class="vt-count" id="vt-crew-count"></span>
         </div>
-        <div class="log-table-wrap">
+        <div class="log-table-wrap vt-fit-wrap">
           <table class="log-table vt-table vt-fit">
             <colgroup>
-              <col style="width:28%"><col style="width:7%"><col style="width:24%">
-              <col style="width:14%"><col style="width:20%"><col style="width:7%">
+              <col style="width:26%"><col style="width:7%"><col style="width:23%">
+              <col style="width:14%"><col style="width:20%"><col style="width:10%">
             </colgroup>
             <thead id="vt-crew-head"></thead>
             <tbody id="vt-crew-rows"></tbody>
@@ -3738,7 +3742,7 @@ function subscribeToChanges() {
 // A deploy puts a new index.html on the server, but a browser happily keeps serving the old
 // one from cache, so people stare at a screen that cannot show the fix. The app checks the
 // served file for a build stamp different from its own and offers a proper reload.
-const BUILD_ID = '2026-12-01-e';
+const BUILD_ID = '2026-12-01-f';
 let newBuildSeen = false;
 async function buildWatch() {
   if (document.hidden || newBuildSeen) return;
