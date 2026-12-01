@@ -983,6 +983,20 @@
   .vt-table.vt-fit td.vt-name { font-weight: 600; color: var(--navy); }
   .vt-table.vt-fit td.vt-muted { color: var(--gray-600); }
   .vt-table.vt-fit .vt-dates { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  /* Collapsible sections inside a vessel tile. Open state is remembered per person per browser. */
+  .vt-sec { border: 1px solid var(--gray-200); border-radius: 10px; margin-top: 12px; background: var(--white); overflow: hidden; }
+  .vt-sec > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 9px; padding: 11px 14px; background: var(--gray-50); font-weight: 700; font-size: 13px; color: var(--navy); }
+  .vt-sec > summary::-webkit-details-marker { display: none; }
+  .vt-sec > summary::before { content: '\25B8'; font-size: 11px; color: var(--gray-600); transition: transform .12s ease; }
+  .vt-sec[open] > summary::before { transform: rotate(90deg); }
+  .vt-sec > summary:hover { background: #eef4fa; }
+  .vt-sec-count { font-size: 11px; font-weight: 700; color: var(--gray-700); background: var(--gray-200); border-radius: 999px; padding: 1px 8px; }
+  .vt-sec-count.vt-sec-late { background: #fee2e2; color: #b91c1c; }
+  .vt-sec-note { font-size: 11px; font-weight: 500; color: var(--gray-600); }
+  .vt-sec-act { margin-left: auto; }
+  .vt-sec-body { padding: 10px 14px 14px; }
+  .vt-sec-body > .log-table-wrap + h4 { margin-top: 14px; }
+  .vt-sub-h { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--gray-600); margin: 0 0 6px; }
   .vt-more { display: inline-block; font-size: 11px; font-weight: 600; color: var(--gray-600); background: var(--gray-100); border-radius: 999px; padding: 1px 7px; margin-left: 5px; white-space: nowrap; cursor: help; }
   @media (max-width: 760px) { .vt-table.vt-fit .vt-dates { white-space: normal; } }
   .vt-table td { padding: 8px 12px; border-bottom: 1px solid var(--gray-100); }
@@ -3724,7 +3738,7 @@ function subscribeToChanges() {
 // A deploy puts a new index.html on the server, but a browser happily keeps serving the old
 // one from cache, so people stare at a screen that cannot show the fix. The app checks the
 // served file for a build stamp different from its own and offers a proper reload.
-const BUILD_ID = '2026-12-01-d';
+const BUILD_ID = '2026-12-01-e';
 let newBuildSeen = false;
 async function buildWatch() {
   if (document.hidden || newBuildSeen) return;
@@ -5598,6 +5612,7 @@ let vtAlerts = [];        // crew_alerts() rows
 let vtExpected = [];      // expected_movements rows (the sheet's "Expected" tab)
 let vtTodo = [];          // todo_items rows (the sheet's "To Do" tab)
 let vtChanges = [];       // crew_changes rows (the sheet's "Crew changes" tab)
+let vtClosures = [];      // todo_closures rows: when a To Do was closed and by whom
 let vtLastSync = null;    // latest sync_runs row
 let vtCache = {};         // derived data, cleared whenever source data changes
 let vtTlOffset = 0;       // timeline strip offset in days
@@ -5734,7 +5749,7 @@ function sortList(table, list, getters) {
 }
 
 function vtReset() {
-  vtMovements = []; vtSightings = []; vtCrew = []; vtCrewPrivate = {}; vtAlerts = []; vtExpected = []; vtTodo = []; vtChanges = []; vtLastSync = null; vtCache = {};
+  vtMovements = []; vtSightings = []; vtCrew = []; vtCrewPrivate = {}; vtAlerts = []; vtExpected = []; vtTodo = []; vtChanges = []; vtClosures = []; vtLastSync = null; vtCache = {};
 }
 function vtInvalidate() { vtCache = {}; }
 
@@ -5760,6 +5775,9 @@ async function loadVesselTracking() {
     try {
       vtExpected = await fetchAll('expected_movements', q => q.order('expected_date').order('id'));
     } catch (e) { console.warn('expected_movements not loaded:', e.message); vtExpected = []; }
+    try {
+      vtClosures = await fetchAll('todo_closures', q => q.order('created_at'));
+    } catch (e) { console.warn('todo_closures not loaded:', e.message); vtClosures = []; }
     try {
       vtTodo = await fetchAll('todo_items_v', q => q.order('due', { nullsFirst: false }).order('todo_id'));
     } catch (e) {
@@ -6193,6 +6211,76 @@ function vtRenderAlerts() {
 }
 
 // ---------- Vessel detail modal ----------
+// ---------- Collapsible sections in the vessel tile ----------
+function vtSecIsOpen(id, dflt) { return uiGet('vsec.' + id, dflt ? '1' : '0') === '1'; }
+function vtSecToggle(id, open) { uiSet('vsec.' + id, open ? '1' : '0'); }
+// title and note are already escaped by the caller; actions is trusted markup.
+function vtSec(id, title, countHtml, body, dfltOpen, note, actions) {
+  return `<details class="vt-sec" ${vtSecIsOpen(id, dfltOpen) ? 'open' : ''} ontoggle="vtSecToggle('${id}', this.open)">
+    <summary><span>${title}</span>${countHtml || ''}${note ? `<span class="vt-sec-note">${note}</span>` : ''}${actions ? `<span class="vt-sec-act">${actions}</span>` : ''}</summary>
+    <div class="vt-sec-body">${body}</div>
+  </details>`;
+}
+function vtSecCount(n, late) { return `<span class="vt-sec-count${late ? ' vt-sec-late' : ''}">${n}${late ? ', ' + late + ' late' : ''}</span>`; }
+
+// A request is either a row of the sheet's To Do tab or a service entry logged in this app.
+// Both are folded into one shape so a vessel's requests read as one list, open and past.
+function vtReqFromTodo(t, todayStr, closeOf) {
+  const c = closeOf[t.todo_id] || null;
+  const st = todoState(t, todayStr);
+  const done = t.status === 'Done' || t.status === 'Cancelled';
+  return {
+    kind: 'todo', ref: t.todo_id || '', open: !done,
+    date: t.due || '', received: t.requested_date || '', what: String(t.task || ''),
+    how: t.came_in_by || '', who: t.owner || t.confirmed_by || (c && c.actor) || '',
+    closed: c ? String(c.created_at).slice(0, 10) : '',
+    late: !done && st.code === 'late' ? Math.abs(st.days) : 0,
+    statusHtml: `<span class="td-st ${t.status === 'Done' ? 'td-st-done' : t.status === 'Waiting on client' ? 'td-st-wait' : ''}">${esc(t.status || 'Open')}</span>`,
+    total: '', click: `showTodoDetail('${esc(todoRef(t))}')`
+  };
+}
+function vtReqFromEntry(e, sums) {
+  const st = computeStatus(e);
+  const sym = (e.currency || 'USD') === 'XCD' ? 'EC$' : '$';
+  const total = entryChargeBlocks(e).total;
+  if (total > 0) sums[sym] = (sums[sym] || 0) + total;
+  return {
+    kind: 'entry', ref: e.entryId || '', open: !NOT_LIVE.includes(st),
+    date: e.serviceDate || '', received: e.serviceDate || '', what: svcLabel(e),
+    how: '', who: e.staffMember || '', closed: '', late: 0,
+    statusHtml: statusBadge(st), total: total > 0 ? money(sym, total) : '',
+    click: `showEntryDetail('${esc(e.entryId)}')`
+  };
+}
+function vtReqWhat(r) {
+  const txt = r.what.length > 160 ? r.what.slice(0, 160) + '\u2026' : r.what;
+  return esc(txt) + (r.ref ? ` <span class="vt-more" title="Reference">${esc(r.ref)}</span>` : '');
+}
+// Open requests: soonest due first, undated last.
+function vtReqOpenTable(rows) {
+  if (!rows.length) return '<div class="db-empty">Nothing open for this vessel</div>';
+  const body = rows.slice().sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999')).map(r => `<tr class="vt-click" onclick="${r.click}">
+    <td class="vt-dates">${r.date ? esc(fmtDate(r.date)) : '<span class="vt-muted">No date</span>'}${r.late ? ` <span class="td-st" style="background:#fee2e2;color:#b91c1c;">${r.late} d late</span>` : ''}</td>
+    <td>${vtReqWhat(r)}</td><td class="vt-muted">${esc(r.who)}</td><td>${r.statusHtml}</td><td class="vt-num">${esc(r.total)}</td></tr>`).join('');
+  return `<div class="log-table-wrap"><table class="log-table vt-table vt-fit">
+    <colgroup><col style="width:16%"><col style="width:46%"><col style="width:13%"><col style="width:15%"><col style="width:10%"></colgroup>
+    <thead><tr><th>Due</th><th>Request</th><th>Who</th><th>Status</th><th>Charged</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+// Past requests: newest first by the date it was closed, falling back to its own date.
+function vtReqPastTable(rows) {
+  if (!rows.length) return '<div class="db-empty">Nothing closed for this vessel yet</div>';
+  const body = rows.slice().sort((a, b) => String(b.closed || b.date || '').localeCompare(String(a.closed || a.date || ''))).map(r => `<tr class="vt-click" onclick="${r.click}">
+    <td class="vt-dates">${r.received ? esc(fmtDate(r.received)) : ''}</td>
+    <td>${vtReqWhat(r)}</td>
+    <td class="vt-muted">${esc(r.how)}</td>
+    <td class="vt-muted">${esc(r.who)}</td>
+    <td class="vt-dates">${r.closed ? esc(fmtDate(r.closed)) : '<span class="vt-muted" title="Closed before the app recorded closing dates">not recorded</span>'}</td>
+    <td>${r.statusHtml}</td><td class="vt-num">${esc(r.total)}</td></tr>`).join('');
+  return `<div class="log-table-wrap"><table class="log-table vt-table vt-fit">
+    <colgroup><col style="width:13%"><col style="width:33%"><col style="width:11%"><col style="width:11%"><col style="width:13%"><col style="width:11%"><col style="width:8%"></colgroup>
+    <thead><tr><th>Received</th><th>Request</th><th>Came in by</th><th>Who</th><th>Closed</th><th>Status</th><th>Charged</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
 function showVesselDetail(key) {
   const today = antiguaToday();
   const visits = vtVisits().filter(v => v.key === key).sort((a, b) => (b.start || b.end || '').localeCompare(a.start || a.end || ''));
@@ -6247,55 +6335,38 @@ function showVesselDetail(key) {
   const seenRows = Object.values(seen).sort((a, b) => b.last.localeCompare(a.last) || a.name.localeCompare(b.name)).map(p =>
     `<tr><td>${esc(p.name)}</td><td>${esc(p.rank)}</td><td>${p.n}</td><td>${esc(fmtDate(p.first))}</td><td>${esc(fmtDate(p.last))}</td></tr>`).join('');
 
-  // Services and transfers logged in the app for this vessel
-  const jobs = allEntries.filter(e => e.category !== 'Vessel Movement' && vtKey(e.vessel) === key)
-    .sort((a, b) => (b.serviceDate || '').localeCompare(a.serviceDate || ''));
-  const isOpen = e => !NOT_LIVE.includes(computeStatus(e));
+  // ---- Requests: the sheet's To Do rows and this app's service entries, in one list ----
   const sums = {};
-  const jobRow = e => {
-    const st = computeStatus(e);
-    const sym = (e.currency || 'USD') === 'XCD' ? 'EC$' : '$';
-    const total = entryChargeBlocks(e).total;
-    sums[sym] = (sums[sym] || 0) + total;
-    return `<tr class="vt-click" onclick="showEntryDetail('${esc(e.entryId)}')">
-      <td>${esc(fmtDate(e.serviceDate))}${e.serviceTime ? ' ' + esc(e.serviceTime) : ''}</td><td>${esc(e.entryId)}</td>
-      <td class="td-title">${esc(svcLabel(e))}</td><td>${esc(e.staffMember || '')}</td>
-      <td>${statusBadge(st)}</td><td style="font-weight:600;">${total > 0 ? money(sym, total) : ''}</td></tr>`;
-  };
-  const jobRows = jobs.map(jobRow).join('');
-  const openCount = jobs.filter(isOpen).length;
-  const sumText = Object.entries(sums).filter(([, v]) => v > 0).map(([sym, v]) => sym + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })).join(' · ');
+  const closeOf = {};
+  vtClosures.forEach(c => { const prev = closeOf[c.todo_id]; if (!prev || String(c.created_at) > String(prev.created_at)) closeOf[c.todo_id] = c; });
+  const jobs = allEntries.filter(e => e.category !== 'Vessel Movement' && vtKey(e.vessel) === key);
+  const todos = vtTodo.filter(t => (t.vessel_key || vtKey(t.vessel_name)) === key || (t.vessel_key || '').startsWith(key + 'tender'));
+  const reqs = todos.map(t => vtReqFromTodo(t, today, closeOf)).concat(jobs.map(e => vtReqFromEntry(e, sums)));
+  const reqOpen = reqs.filter(r => r.open);
+  const reqPast = reqs.filter(r => !r.open);
+  const lateN = reqOpen.filter(r => r.late).length;
+  const sumText = Object.entries(sums).filter(([, v]) => v > 0)
+    .map(([sym, v]) => sym + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })).join(' \u00b7 ');
   const inRegistry = allVessels.some(v => (v.name_key || vtKey(v.name)) === key);
-  const jobsHtml = `<h3 class="vt-h3">Services and transfers (${jobs.length}${openCount ? ', ' + openCount + ' open' : ''})${sumText ? ' <span class="vt-h3-note">Total charged ' + esc(sumText) + '</span>' : ''}${inRegistry && canWriteUser() ? ` <button type="button" class="vt-btn vt-h3-btn" onclick="newEntryForVessel('${esc(key)}')">+ New entry</button>` : ''}</h3>
-    <div class="log-table-wrap"><table class="log-table vt-table"><thead><tr><th>Date</th><th>Entry</th><th>Service</th><th>Staff</th><th>Status</th><th>Total</th></tr></thead><tbody>${jobRows || '<tr><td colspan="6" class="db-empty">No services logged for this vessel</td></tr>'}</tbody></table></div>`;
+  const newEntryBtn = inRegistry && canWriteUser()
+    ? `<button type="button" class="vt-btn" onclick="event.preventDefault();event.stopPropagation();newEntryForVessel('${esc(key)}')">+ New entry</button>` : '';
 
-  // To Do items for this vessel (sheet To Do tab), open first
-  const todos = vtTodo.filter(t => (t.vessel_key || vtKey(t.vessel_name)) === key || (t.vessel_key || '').startsWith(key + 'tender'))
-    .sort((a, b) => ((a.status === 'Done') - (b.status === 'Done')) || (a.due || '9999').localeCompare(b.due || '9999') || a.todo_id.localeCompare(b.todo_id));
-  const openTodos = todos.filter(t => t.status !== 'Done' && t.status !== 'Cancelled').length;
-  const todoRows = todos.map(t => {
-    const st = todoState(t, today), stChip = t.status === 'Done' ? 'td-st-done' : t.status === 'Waiting on client' ? 'td-st-wait' : '';
-    return `<tr class="vt-click${t.status === 'Done' ? ' ag-done' : ''}" onclick="showTodoDetail('${esc(todoRef(t))}')">
-      <td>${esc(t.todo_id)}</td><td>${t.due ? esc(fmtDate(t.due)) + (t.status !== 'Done' && st.code === 'late' ? ' <span class="td-st" style="background:#fee2e2;color:#b91c1c;">' + Math.abs(st.days) + ' d late</span>' : '') : ''}</td>
-      <td class="td-title">${esc(String(t.task || '').slice(0, 140))}${String(t.task || '').length > 140 ? '…' : ''}</td><td>${esc(t.owner || '')}</td>
-      <td>${esc(t.priority || '')}</td><td><span class="td-st ${stChip}">${esc(t.status || 'Open')}</span></td></tr>`;
-  }).join('');
-  const todoHtml = todos.length ? `<h3 class="vt-h3">To Do (${todos.length}${openTodos ? ', ' + openTodos + ' open' : ''}) <span class="vt-h3-note">From the To Do tab of the sheet</span></h3>
-    <div class="log-table-wrap"><table class="log-table vt-table"><thead><tr><th>ID</th><th>Due</th><th>Task</th><th>Owner</th><th>Priority</th><th>Status</th></tr></thead><tbody>${todoRows}</tbody></table></div>` : '';
+  const visitsHtml = `<div class="log-table-wrap"><table class="log-table vt-table"><thead><tr><th>Arrival</th><th>Departure</th><th>Days</th><th>Port</th><th>On arrival</th><th>On departure</th><th>Status</th></tr></thead><tbody>${visitRows || '<tr><td colspan="7" class="db-empty">No visits on file</td></tr>'}</tbody></table></div>`;
+  const crewHtml =
+    (crewNow.length ? `<h4 class="vt-sub-h">On the current list (${crewNow.length})</h4>
+      <div class="log-table-wrap"><table class="log-table vt-table"><thead><tr><th>Name</th><th>Rank</th><th>Nationality</th>${admin ? '<th>Date of birth</th><th>Passport expiry</th>' : ''}</tr></thead><tbody>${crewNowRows}</tbody></table></div>` : '')
+    + `<h4 class="vt-sub-h">Everyone seen on this vessel (${Object.keys(seen).length})</h4>
+      <div class="log-table-wrap"><table class="log-table vt-table"><thead><tr><th>Name</th><th>Latest rank</th><th>Sightings</th><th>First seen</th><th>Last seen</th></tr></thead><tbody>${seenRows || '<tr><td colspan="5" class="db-empty">No crew on file</td></tr>'}</tbody></table></div>`;
 
   document.getElementById('vesselDetailTitle').innerHTML = esc(name) +
-    (visits.some(v => v.returning) ? ' <span class="vt-star" title="Seen in Antigua before">★</span>' : '') +
+    (visits.some(v => v.returning) ? ' <span class="vt-star" title="Seen in Antigua before">\u2605</span>' : '') +
     (current ? ' <span class="vt-chip vt-chip-current">In port</span>' : '');
   document.getElementById('vesselDetailBody').innerHTML = `
     ${facts ? `<div class="vt-facts">${facts}</div>` : '<div class="db-empty">No vessel particulars on file</div>'}
-    ${todoHtml}
-    ${jobsHtml}
-    <h3 class="vt-h3">Visits (${visits.length})</h3>
-    <div class="log-table-wrap"><table class="log-table vt-table"><thead><tr><th>Arrival</th><th>Departure</th><th>Days</th><th>Port</th><th>On arrival</th><th>On departure</th><th>Status</th></tr></thead><tbody>${visitRows || '<tr><td colspan="7" class="db-empty">No visits on file</td></tr>'}</tbody></table></div>
-    ${crewNow.length ? `<h3 class="vt-h3">Crew on current list (${crewNow.length})</h3>
-    <div class="log-table-wrap"><table class="log-table vt-table"><thead><tr><th>Name</th><th>Rank</th><th>Nationality</th>${admin ? '<th>Date of birth</th><th>Passport expiry</th>' : ''}</tr></thead><tbody>${crewNowRows}</tbody></table></div>` : ''}
-    <h3 class="vt-h3">Crew seen on this vessel (${Object.keys(seen).length})</h3>
-    <div class="log-table-wrap"><table class="log-table vt-table"><thead><tr><th>Name</th><th>Latest rank</th><th>Sightings</th><th>First seen</th><th>Last seen</th></tr></thead><tbody>${seenRows || '<tr><td colspan="5" class="db-empty">No crew on file</td></tr>'}</tbody></table></div>`;
+    ${vtSec('open', 'Current requests', vtSecCount(reqOpen.length, lateN), vtReqOpenTable(reqOpen), true, 'To Do from the sheet and services logged here', newEntryBtn)}
+    ${vtSec('past', 'Past requests', vtSecCount(reqPast.length), vtReqPastTable(reqPast), false, sumText ? 'Total charged ' + esc(sumText) : '')}
+    ${vtSec('crew', 'Crew', vtSecCount(crewNow.length), crewHtml, false, crewNow.length ? '' : 'No one on the current list')}
+    ${vtSec('visits', 'Visits', vtSecCount(visits.length), visitsHtml, false)}`;
   document.getElementById('vesselDetailModal').classList.remove('hidden');
 }
 
