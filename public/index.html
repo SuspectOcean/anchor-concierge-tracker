@@ -3817,7 +3817,7 @@ function subscribeToChanges() {
 // A deploy puts a new index.html on the server, but a browser happily keeps serving the old
 // one from cache, so people stare at a screen that cannot show the fix. The app checks the
 // served file for a build stamp different from its own and offers a proper reload.
-const BUILD_ID = '2026-12-01-h';
+const BUILD_ID = '2026-12-01-i';
 let newBuildSeen = false;
 async function buildWatch() {
   if (document.hidden || newBuildSeen) return;
@@ -5692,6 +5692,7 @@ let vtExpected = [];      // expected_movements rows (the sheet's "Expected" tab
 let vtTodo = [];          // todo_items rows (the sheet's "To Do" tab)
 let vtChanges = [];       // crew_changes rows (the sheet's "Crew changes" tab)
 let vtClosures = [];      // todo_closures rows: when a To Do was closed and by whom
+let vtMovementsDead = []; // Movements rows the sheet marks Superseded, Duplicate or Cancelled
 let vtLastSync = null;    // latest sync_runs row
 let vtCache = {};         // derived data, cleared whenever source data changes
 let vtTlOffset = 0;       // timeline strip offset in days
@@ -5828,7 +5829,7 @@ function sortList(table, list, getters) {
 }
 
 function vtReset() {
-  vtMovements = []; vtSightings = []; vtCrew = []; vtCrewPrivate = {}; vtAlerts = []; vtExpected = []; vtTodo = []; vtChanges = []; vtClosures = []; vtLastSync = null; vtCache = {};
+  vtMovements = []; vtSightings = []; vtCrew = []; vtCrewPrivate = {}; vtAlerts = []; vtExpected = []; vtTodo = []; vtChanges = []; vtClosures = []; vtMovementsDead = []; vtLastSync = null; vtCache = {};
 }
 function vtInvalidate() { vtCache = {}; }
 
@@ -5839,7 +5840,12 @@ async function loadVesselTracking() {
       fetchAll('crew_sightings', q => q.order('sighting_date').order('id')),
       fetchAll('crew_members', q => q.order('full_name').order('id'))
     ]);
-    vtMovements = mov; vtSightings = sig; vtCrew = crew;
+    // A Movements row with a Row status (Superseded, Duplicate, Cancelled) is kept in the sheet
+    // for the record but is not a real movement, so it is dropped here, once, and nothing
+    // downstream counts it: visits, the almanac, the calendar, the tiles.
+    vtMovementsDead = mov.filter(r => r.row_status);
+    vtMovements = mov.filter(r => !r.row_status);
+    vtSightings = sig; vtCrew = crew;
     vtFillCrewFromLists();
     vtCrewPrivate = {};
     if (isAdminUser()) {
