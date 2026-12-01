@@ -971,12 +971,20 @@
   .vt-toolbar .vt-btn { background: var(--white); border: 1px solid var(--gray-300); border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 600; color: var(--gray-700); cursor: pointer; }
   .vt-toolbar .vt-btn:hover { border-color: var(--teal); color: var(--teal); }
   .vt-table td, .vt-table th { white-space: nowrap; }
-  /* vt-fit: fixed layout so the columns share the page width instead of scrolling sideways. */
-  .vt-table.vt-fit { table-layout: fixed; min-width: 0; }
-  .vt-table.vt-fit td, .vt-table.vt-fit th { white-space: normal; overflow-wrap: anywhere; }
-  .vt-table.vt-fit td.vt-num { text-align: right; font-variant-numeric: tabular-nums; }
+  /* vt-fit: fixed layout, capped width. The columns share the page instead of scrolling sideways,
+     and the line length stays readable on a wide monitor. */
+  .vt-table.vt-fit { table-layout: fixed; min-width: 0; max-width: 1120px; }
+  .vt-table.vt-fit td, .vt-table.vt-fit th { white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
+  .vt-table.vt-fit th { padding: 9px 14px; }
+  .vt-table.vt-fit td { padding: 9px 14px; line-height: 1.35; }
+  .vt-table.vt-fit tbody tr:nth-child(even) td { background: #fafbfc; }
+  .vt-table.vt-fit tbody tr:hover td { background: #eef4fa; }
+  .vt-table.vt-fit td.vt-num { font-variant-numeric: tabular-nums; color: var(--gray-700); }
+  .vt-table.vt-fit td.vt-name { font-weight: 600; color: var(--navy); }
+  .vt-table.vt-fit td.vt-muted { color: var(--gray-600); }
   .vt-table.vt-fit .vt-dates { white-space: nowrap; font-variant-numeric: tabular-nums; }
   .vt-more { display: inline-block; font-size: 11px; font-weight: 600; color: var(--gray-600); background: var(--gray-100); border-radius: 999px; padding: 1px 7px; margin-left: 5px; white-space: nowrap; cursor: help; }
+  @media (max-width: 760px) { .vt-table.vt-fit .vt-dates { white-space: normal; } }
   .vt-table td { padding: 8px 12px; border-bottom: 1px solid var(--gray-100); }
   .vt-click { cursor: pointer; }
   .vt-crew-cell { cursor: pointer; }
@@ -2324,8 +2332,8 @@
         <div class="log-table-wrap">
           <table class="log-table vt-table vt-fit">
             <colgroup>
-              <col style="width:26%"><col style="width:8%"><col style="width:22%">
-              <col style="width:15%"><col style="width:19%"><col style="width:10%">
+              <col style="width:28%"><col style="width:7%"><col style="width:24%">
+              <col style="width:14%"><col style="width:20%"><col style="width:7%">
             </colgroup>
             <thead id="vt-crew-head"></thead>
             <tbody id="vt-crew-rows"></tbody>
@@ -3716,7 +3724,7 @@ function subscribeToChanges() {
 // A deploy puts a new index.html on the server, but a browser happily keeps serving the old
 // one from cache, so people stare at a screen that cannot show the fix. The app checks the
 // served file for a build stamp different from its own and offers a proper reload.
-const BUILD_ID = '2026-12-01-c';
+const BUILD_ID = '2026-12-01-d';
 let newBuildSeen = false;
 async function buildWatch() {
   if (document.hidden || newBuildSeen) return;
@@ -6779,11 +6787,11 @@ function vtRenderCrewAlmanac() {
       (others.length ? ` <span class="vt-more" title="${esc('Also worked on: ' + others.join(', '))}">+${others.length}</span>` : '');
     const span = p.first === p.last ? esc(fmtDate(p.last)) : esc(fmtDate(p.first)) + ' → ' + esc(fmtDate(p.last));
     return `<tr class="vt-click" onclick="showCrewDetail('${esc(encodeURIComponent(p.key))}')">
-    <td class="td-title" style="font-weight:600;">${esc(p.name)}${p.thisSeason && p.seenBefore ? ' <span class="vt-star" title="Returning this season">★</span>' : ''}</td>
+    <td class="vt-name">${esc(p.name)}${p.thisSeason && p.seenBefore ? ' <span class="vt-star" title="Returning this season">★</span>' : ''}</td>
     <td class="vt-num">${p.n}</td>
     <td>${vessel}</td>
-    <td>${esc(p.latestRank || '')}</td>
-    <td class="vt-dates">${span}</td>
+    <td class="vt-muted">${esc(p.latestRank || '')}</td>
+    <td class="vt-dates vt-muted">${span}</td>
     <td>${p.changedVessel ? '<span class="vt-chip vt-chip-link" title="Changed vessel. Open to see what changed.">Vessel ›</span>' : ''}${p.changedRank ? ' <span class="vt-chip vt-chip-link" title="Changed rank. Open to see what changed.">Rank ›</span>' : ''}</td>
   </tr>`;
   }).join('') || ('<tr><td colspan="6">' + emptyState('No crew match', 'Try a shorter search or choose "All crew".') + '</td></tr>');
