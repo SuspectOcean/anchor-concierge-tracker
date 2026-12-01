@@ -990,6 +990,10 @@
   .vt-table.vt-fit td.vt-name { font-weight: 600; color: var(--navy); }
   .vt-table.vt-fit td.vt-muted { color: var(--gray-600); }
   .vt-table.vt-fit .vt-dates { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .vt-table.vt-fit .vt-dates .td-st { display: block; margin-top: 4px; width: fit-content; }
+  /* Request text settles at two lines, with its reference under it. */
+  .vt-req-what { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }
+  .vt-req-ref { display: inline-block; margin: 4px 0 0; }
   /* Collapsible sections inside a vessel tile. Open state is remembered per person per browser. */
   .vt-sec { border: 1px solid var(--gray-200); border-radius: 10px; margin-top: 12px; background: var(--white); overflow: hidden; }
   .vt-sec > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 9px; padding: 11px 14px; background: var(--gray-50); font-weight: 700; font-size: 13px; color: var(--navy); }
@@ -3813,7 +3817,7 @@ function subscribeToChanges() {
 // A deploy puts a new index.html on the server, but a browser happily keeps serving the old
 // one from cache, so people stare at a screen that cannot show the fix. The app checks the
 // served file for a build stamp different from its own and offers a proper reload.
-const BUILD_ID = '2026-12-01-g';
+const BUILD_ID = '2026-12-01-h';
 let newBuildSeen = false;
 async function buildWatch() {
   if (document.hidden || newBuildSeen) return;
@@ -6328,8 +6332,9 @@ function vtReqFromEntry(e, sums) {
   };
 }
 function vtReqWhat(r) {
-  const txt = r.what.length > 160 ? r.what.slice(0, 160) + '\u2026' : r.what;
-  return esc(txt) + (r.ref ? ` <span class="vt-more" title="Reference">${esc(r.ref)}</span>` : '');
+  const txt = r.what.length > 220 ? r.what.slice(0, 220) + '\u2026' : r.what;
+  return `<div class="vt-req-what" title="${esc(r.what)}">${esc(txt)}</div>` +
+    (r.ref ? `<span class="vt-more vt-req-ref" title="Reference">${esc(r.ref)}</span>` : '');
 }
 // Open requests: soonest due first, undated last.
 function vtReqOpenTable(rows) {
@@ -6338,8 +6343,8 @@ function vtReqOpenTable(rows) {
     <td class="vt-dates">${r.date ? esc(fmtDate(r.date)) : '<span class="vt-muted">No date</span>'}${r.late ? ` <span class="td-st" style="background:#fee2e2;color:#b91c1c;">${r.late} d late</span>` : ''}</td>
     <td>${vtReqWhat(r)}</td><td class="vt-muted">${esc(r.who)}</td><td>${r.statusHtml}</td><td class="vt-num">${esc(r.total)}</td></tr>`).join('');
   return `<div class="log-table-wrap"><table class="log-table vt-table vt-fit">
-    <colgroup><col style="width:16%"><col style="width:46%"><col style="width:13%"><col style="width:15%"><col style="width:10%"></colgroup>
-    <thead><tr><th>Due</th><th>Request</th><th>Who</th><th>Status</th><th>Charged</th></tr></thead><tbody>${body}</tbody></table></div>`;
+    <colgroup><col style="width:15%"><col style="width:47%"><col style="width:12%"><col style="width:14%"><col style="width:12%"></colgroup>
+    <thead><tr><th>Due</th><th>Request</th><th>Who</th><th>Status</th><th>Total</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 // Past requests: newest first by the date it was closed, falling back to its own date.
 function vtReqPastTable(rows) {
@@ -6352,8 +6357,8 @@ function vtReqPastTable(rows) {
     <td class="vt-dates">${r.closed ? esc(fmtDate(r.closed)) : '<span class="vt-muted" title="Closed before the app recorded closing dates">not recorded</span>'}</td>
     <td>${r.statusHtml}</td><td class="vt-num">${esc(r.total)}</td></tr>`).join('');
   return `<div class="log-table-wrap"><table class="log-table vt-table vt-fit">
-    <colgroup><col style="width:13%"><col style="width:33%"><col style="width:11%"><col style="width:11%"><col style="width:13%"><col style="width:11%"><col style="width:8%"></colgroup>
-    <thead><tr><th>Received</th><th>Request</th><th>Came in by</th><th>Who</th><th>Closed</th><th>Status</th><th>Charged</th></tr></thead><tbody>${body}</tbody></table></div>`;
+    <colgroup><col style="width:12%"><col style="width:32%"><col style="width:11%"><col style="width:11%"><col style="width:12%"><col style="width:11%"><col style="width:11%"></colgroup>
+    <thead><tr><th>Received</th><th>Request</th><th>Came in by</th><th>Who</th><th>Closed</th><th>Status</th><th>Total</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 function showVesselDetail(key) {
@@ -6426,12 +6431,12 @@ function showVesselDetail(key) {
   const newEntryBtn = inRegistry && canWriteUser()
     ? `<button type="button" class="vt-btn" onclick="event.preventDefault();event.stopPropagation();newEntryForVessel('${esc(key)}')">+ New entry</button>` : '';
 
-  const visitsHtml = `<div class="log-table-wrap"><table class="log-table vt-table"><thead><tr><th>Arrival</th><th>Departure</th><th>Days</th><th>Port</th><th>On arrival</th><th>On departure</th><th>Status</th></tr></thead><tbody>${visitRows || '<tr><td colspan="7" class="db-empty">No visits on file</td></tr>'}</tbody></table></div>`;
+  const visitsHtml = `<div class="log-table-wrap vt-fit-wrap"><table class="log-table vt-table vt-fit"><colgroup><col style="width:15%"><col style="width:15%"><col style="width:8%"><col style="width:22%"><col style="width:13%"><col style="width:13%"><col style="width:14%"></colgroup><thead><tr><th>Arrival</th><th>Departure</th><th>Days</th><th>Port</th><th>On arrival</th><th>On departure</th><th>Status</th></tr></thead><tbody>${visitRows || '<tr><td colspan="7" class="db-empty">No visits on file</td></tr>'}</tbody></table></div>`;
   const crewHtml =
     (crewNow.length ? `<h4 class="vt-sub-h">On the current list (${crewNow.length})</h4>
-      <div class="log-table-wrap"><table class="log-table vt-table"><thead><tr><th>Name</th><th>Rank</th><th>Nationality</th>${admin ? '<th>Date of birth</th><th>Passport expiry</th>' : ''}</tr></thead><tbody>${crewNowRows}</tbody></table></div>` : '')
+      <div class="log-table-wrap vt-fit-wrap"><table class="log-table vt-table vt-fit"><thead><tr><th>Name</th><th>Rank</th><th>Nationality</th>${admin ? '<th>Date of birth</th><th>Passport expiry</th>' : ''}</tr></thead><tbody>${crewNowRows}</tbody></table></div>` : '')
     + `<h4 class="vt-sub-h">Everyone seen on this vessel (${Object.keys(seen).length})</h4>
-      <div class="log-table-wrap"><table class="log-table vt-table"><thead><tr><th>Name</th><th>Latest rank</th><th>Sightings</th><th>First seen</th><th>Last seen</th></tr></thead><tbody>${seenRows || '<tr><td colspan="5" class="db-empty">No crew on file</td></tr>'}</tbody></table></div>`;
+      <div class="log-table-wrap vt-fit-wrap"><table class="log-table vt-table vt-fit"><colgroup><col style="width:34%"><col style="width:20%"><col style="width:12%"><col style="width:17%"><col style="width:17%"></colgroup><thead><tr><th>Name</th><th>Latest rank</th><th>Sightings</th><th>First seen</th><th>Last seen</th></tr></thead><tbody>${seenRows || '<tr><td colspan="5" class="db-empty">No crew on file</td></tr>'}</tbody></table></div>`;
 
   document.getElementById('vesselDetailTitle').innerHTML = esc(name) +
     (visits.some(v => v.returning) ? ' <span class="vt-star" title="Seen in Antigua before">\u2605</span>' : '') +
