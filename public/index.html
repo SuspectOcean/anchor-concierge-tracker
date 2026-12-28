@@ -3822,7 +3822,7 @@ function subscribeToChanges() {
 // A deploy puts a new index.html on the server, but a browser happily keeps serving the old
 // one from cache, so people stare at a screen that cannot show the fix. The app checks the
 // served file for a build stamp different from its own and offers a proper reload.
-const BUILD_ID = '2026-12-01-j';
+const BUILD_ID = '2026-12-28-a';
 let newBuildSeen = false;
 async function buildWatch() {
   if (document.hidden || newBuildSeen) return;
@@ -5961,7 +5961,8 @@ function unifiedMovements() {
 }
 function movementsOn(dayStr) { return unifiedMovements().filter(m => m.date === dayStr); }
 
-// Pair each arrival with the next departure of the same vessel.
+// Pair each arrival with the next departure of the same vessel, up to a year apart.
+const VISIT_MAX_DAYS = 365;
 function vtVisits() {
   if (vtCache.visits) return vtCache.visits;
   const byKey = {};
@@ -5990,6 +5991,11 @@ function vtVisits() {
         if (m.type === 'Arrival') {
           if (open) { open.superseded = true; visits.push(open); }
           open = { vessel: m.vessel, key: m.key, arrival: m, departure: null, start: m.date, end: null, returning: m.date > firstDate };
+        } else if (open && daysBetween(open.start, m.date) > VISIT_MAX_DAYS) {
+          // Too far apart to be one visit: the departure in between was never recorded. Keep the old
+          // arrival as unknown and the new departure on its own, so no days are made up between them.
+          open.superseded = true; visits.push(open); open = null;
+          visits.push({ vessel: m.vessel, key: m.key, arrival: null, departure: m, start: null, end: m.date, returning: true });
         } else if (open) {
           open.departure = m; open.end = m.date; visits.push(open); open = null;
         } else {
@@ -6130,9 +6136,9 @@ function vtRenderActivity(dayStr) {
     tile('Different crew seen', s.individualCrew, '', "vtOpen('crew','season')", 'Open the crew seen this season'),
     vesselTile('Largest crew', s.largestCrew, s.largestCrewKey, 'No crew counts on this season\u2019s notices yet'),
     vesselTile('Largest guest party', s.largestGuests, s.largestGuestsKey, 'No guests on this season\u2019s notices yet'),
-    tile('Longest stay this season', stay(s.longestStay), 'vt-tile-text',
+    tile('Longest total stay', stay(s.longestStay), 'vt-tile-text',
       s.longestStay && s.longestStay.key ? `showVesselDetail('${esc(s.longestStay.key)}')` : '',
-      s.longestStay ? 'Most days in Antigua since 1 October, across all visits. Opens this vessel' : 'No stays on file this season')
+      s.longestStay ? 'All days in Antigua since 1 October added together, across every visit. Opens this vessel' : 'No stays on file this season')
   ].join('');
 
   const sub = document.getElementById('vt-activity-sub');
